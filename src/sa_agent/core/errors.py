@@ -9,6 +9,7 @@ from pydantic import ValidationError
 RETRYABLE = "retryable"
 INVALID_OUTPUT = "invalid_output"
 FATAL = "fatal"
+NOT_FOUND = "not_found"
 
 
 class AgentError(Exception):
@@ -33,6 +34,12 @@ class FatalError(AgentError):
     """配置、鉴权或环境错误，重试无效。"""
 
     category = FATAL
+
+
+class NotFoundError(AgentError):
+    """请求的运行记录不存在或无法读取。"""
+
+    category = NOT_FOUND
 
 
 _RETRYABLE = (
@@ -72,7 +79,7 @@ def is_retryable(exc: BaseException) -> bool:
     return classify(exc) == RETRYABLE
 
 
-HTTP_STATUS = {RETRYABLE: 503, INVALID_OUTPUT: 422, FATAL: 500}
+HTTP_STATUS = {RETRYABLE: 503, INVALID_OUTPUT: 422, FATAL: 500, NOT_FOUND: 404}
 
 
 def http_status(exc: BaseException) -> int:

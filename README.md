@@ -131,6 +131,9 @@ uv run python demo_agent.py --output outputs/my_research.json
 | POST `/ask` | 基础RAG问答 |
 | POST `/research` | 固定检索→提取→核验工作流 |
 | POST `/agent/research` | 模型组织研究和补查，返回结构化回答 |
+| POST `/runs/{run_id}/resume` | 按检查点续跑未完成阶段，复用已完成结果并重新生成回答 |
+| GET `/traces` | 最近执行记录摘要，按时间倒序 |
+| GET `/traces/{trace_id}` | 单次执行的阶段时间线，含耗时与状态 |
 
 Agent请求示例：
 
@@ -138,8 +141,10 @@ Agent请求示例：
 {"question":"根据资料，企业应用人工智能有哪些风险和治理措施？","k":3}
 ```
 
-返回包含`question`、`answer`、`report`、`evidence`、`tasks`、`trace`。
+返回包含`question`、`answer`、`report`、`evidence`、`tasks`、`trace`，
+以及`trace_id`、`run_id`、`degraded`、`failed_tasks`。
 `k`表示每个子任务检索的片段数，范围1～10，不是研究轮数。
+分支失败时不返回 5xx，而是降低结论覆盖并在`gaps`中由程序补充说明。
 
 ## 测试
 

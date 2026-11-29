@@ -14,7 +14,7 @@ from sa_agent.retrieval.ingest import ingest_text_file
 from sa_agent.retrieval.qa import answer_question
 from sa_agent.retrieval.store import create_persistent_vector_store
 from sa_agent.workflows.research import run_research
-from sa_agent.workflows.agent import run_agent
+from sa_agent.workflows.agent import resume_agent, run_agent
 from sa_agent import documents
 
 app = FastAPI(
@@ -33,7 +33,9 @@ COLLECTION_NAME = "industry_documents"
 def _http_error(exc: Exception, fallback: str) -> HTTPException:
     """按错误分类选择状态码；对外只给稳定提示，不暴露内部异常详情。"""
     status = http_status(exc)
-    if status == 503:
+    if status == 404:
+        detail = "运行记录不存在或无法读取"
+    elif status == 503:
         detail = "模型服务暂时不可用，请稍后重试"
     elif status == 422:
         detail = "模型输出不符合要求，请调整问题后重试"
@@ -209,5 +211,23 @@ def agent_research(request: QuestionRequest):
         )
         return run_agent(vector_store=vector_store, question=question, k=request.k)
     except Exception as exc:
-        logger.exception("Agent 研究执行失败")
+        if http_status(exc) >= 500:
+            # 4xx 属于调用方问题，不在服务日志里留完整堆栈。
+            logger.exception("Agent 研究执行失败")
         raise _http_error(exc, "智能体研究执行失败，请检查服务日志") from exc
+
+
+@app.post("/runs/{run_id}/resume")
+def resume_run(run_id: str):
+    """从检查点续跑未完成阶段，并用已收集证据重新生成回答。"""
+    try:
+        vector_store = create_persistent_vector_store(
+            persist_directory=VECTOR_STORE_DIR,
+            collection_name=COLLECTION_NAME,
+            embeddings=create_embeddings(),
+        )
+        return resume_agent(vector_store=vector_store, run_id=run_id)
+    except Exception as exc:
+        if http_status(exc) >= 500:
+            logger.exception("续跑失败")
+        raise _http_error(exc, "续跑失败，请检查服务日志") from exc

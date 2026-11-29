@@ -5,9 +5,11 @@ from langchain.tools import tool
 from langchain_core.messages import AIMessage
 from langchain_core.tools import ToolException
 
+from sa_agent.config import settings
 from sa_agent.core import state
 from sa_agent.core import store as trace_store
-from sa_agent.core.errors import InvalidOutputError
+from sa_agent.core.errors import InvalidOutputError, NotFoundError
+from sa_agent.core.retry import call_with_retry
 from sa_agent.core.trace import span
 from sa_agent.llm import create_chat_model
 from sa_agent.skills.extract import Fact
@@ -80,6 +82,9 @@ def _make_tool(vector_store, k: int, history: list, trace: list, run_id: str | N
             except Exception:
                 entry["status"] = "failed"
                 raise
+            if run_id:
+                # 计划落盘后才能只凭 run_id 恢复；两轮计划分别保存。
+                state.append_plan(run_id, plan.model_dump())
             history.extend(batch["tasks"])
             summaries = [_summarize(item) for item in batch["tasks"]]
             # 重新收集时保留首次出现顺序，因此补查不会改变已有证据编号。
@@ -152,6 +157,11 @@ def _research(vector_store, question: str, k: int, run_id: str) -> dict:
         raise InvalidOutputError("Agent 未生成最终回答")
     evidence = collect_evidence(history)
     report = parse_report(final.content, evidence)
+    return _finalize(question.strip(), history, report, evidence, trace)
+
+
+def _finalize(question: str, history: list, report: dict, evidence: list, trace: list) -> dict:
+    """补充程序侧缺口并组装响应，研究路径与续跑路径共用。"""
     # 分支失败与未通过核验由程序补充，不依赖模型是否主动说明缺口。
     failed = [item for item in history if item["status"] == "failed"]
     review = [item for item in history if item["status"] == "needs_review"]
@@ -160,7 +170,7 @@ def _research(vector_store, question: str, k: int, run_id: str) -> dict:
     if review:
         report["gaps"].append(f"{len(review)} 个分支存在未通过核验的事实，结论只采用已核验部分。")
     return {
-        "question": question.strip(),
+        "question": question,
         "answer": render_report(report, evidence),
         "report": report, "evidence": evidence, "tasks": history, "trace": trace,
         "degraded": bool(failed or review),
@@ -176,10 +186,12 @@ def run_agent(vector_store, question: str, k: int = 3) -> dict:
         raise ValueError("k 必须是 1 到 10 之间的整数")
 
     run_id = state.new_run_id()
+    question = question.strip()
+    state.create_run(run_id, question, k)
     node = None
     try:
-        with span("agent", question_len=len(question.strip()), k=k, run_id=run_id) as node:
-            payload = _research(vector_store, question.strip(), k, run_id)
+        with span("agent", question_len=len(question), k=k, run_id=run_id) as node:
+            payload = _research(vector_store, question, k, run_id)
     finally:
         if node is not None:
             # 失败请求同样落盘：异常路径的耗时与失败阶段才是最需要排查的数据。
@@ -187,4 +199,76 @@ def run_agent(vector_store, question: str, k: int = 3) -> dict:
 
     payload["trace_id"] = node.trace.trace_id
     payload["run_id"] = run_id
+    return payload
+
+
+def synthesize(question: str, evidence: list[dict]) -> dict:
+    """只依据已有证据生成回答，不重新规划任务。"""
+    if not evidence:
+        return {
+            "summary": "本次运行没有产生可用证据。",
+            "findings": [],
+            "gaps": ["没有通过核验的证据，无法形成结论。"],
+        }
+
+    context = "\n\n".join(
+        f"[{item['id']}] {item['fact']}\n"
+        f"来源：{item['source']} 片段 {item['chunk_index']}\n"
+        f"原文：{item['evidence']}"
+        for item in evidence
+    )
+    prompt = (
+        "你是研究助手。只根据下面的证据回答用户问题，不得引入证据之外的信息。\n"
+        "只输出合法JSON，不要Markdown围栏，结构为"
+        '{"summary":"简短概述","findings":[{"text":"结论","evidence_ids":["E1"]}],"gaps":["资料缺口"]}。\n'
+        f"findings 最多 {MAX_FINDINGS} 条，每条结论必须引用下方已有编号，不得自造编号。\n"
+        "证据不足以回答时 findings 为空，并在 gaps 说明原因。\n\n"
+        f"证据：\n{context}\n\n用户问题：\n{question}"
+    )
+    model = create_chat_model()
+    reply = call_with_retry(lambda: model.invoke(prompt), attempts=settings.max_attempts)
+    return parse_report(reply.content, evidence)
+
+
+def resume_agent(vector_store, run_id: str) -> dict:
+    """按保存的计划续跑未完成阶段，并用已收集证据重新生成回答。"""
+    try:
+        record = state.load_run(run_id)
+    except ValueError as exc:
+        raise NotFoundError("运行编号格式无效") from exc
+    if record is None:
+        raise NotFoundError(f"运行记录不存在：{run_id}")
+
+    question = record.get("question")
+    k = record.get("k", 3)
+    plans = record.get("plans") or []
+    if not isinstance(question, str) or not question.strip() or not plans:
+        raise NotFoundError("运行记录缺少问题或计划，无法续跑")
+
+    node = None
+    history, actions = [], []
+    try:
+        with span("resume", run_id=run_id, plan_count=len(plans)) as node:
+            for index, plan in enumerate(plans, start=1):
+                batch = run_tasks(vector_store, plan, k=k, run_id=run_id)
+                history.extend(batch["tasks"])
+                actions.append({
+                    "step": "resume",
+                    "call": index,
+                    "status": "completed",
+                    "tasks": [
+                        {"id": item["id"], "status": item["status"]}
+                        for item in batch["tasks"]
+                    ],
+                })
+            evidence = collect_evidence(history)
+            report = synthesize(question, evidence)
+            payload = _finalize(question.strip(), history, report, evidence, actions)
+    finally:
+        if node is not None:
+            trace_store.save(node.trace)
+
+    payload["trace_id"] = node.trace.trace_id
+    payload["run_id"] = run_id
+    payload["resumed"] = True
     return payload

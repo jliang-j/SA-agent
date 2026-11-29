@@ -1,7 +1,8 @@
-"""阶段检查点：把每个阶段的输出与输入指纹落盘，支持失败后的幂等续跑。
+"""运行记录与阶段检查点。
 
-只复用输入指纹一致的阶段：输入变了（例如换了 k，或资料变化导致检索结果不同），
-旧输出会被忽略并重新执行，避免把过期结果当成新结果。
+运行记录保存问题、检索参数与逐轮任务计划，恢复时不需要客户端重传；
+阶段检查点把输出与输入指纹一起落盘，只有指纹一致才复用，
+因此重复续跑不会重复调用模型，也不会重复产出证据。
 """
 
 import hashlib
@@ -21,8 +22,12 @@ _lock = Lock()
 _SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
 def new_run_id() -> str:
-    """生成运行编号；恢复接口按此编号查找检查点。"""
+    """生成运行编号；恢复接口按此编号查找运行记录。"""
     return f"run_{uuid4().hex[:12]}"
 
 
@@ -39,8 +44,64 @@ def _safe_id(value: str) -> str:
     return value
 
 
+def _write_json(path: Path, data: dict) -> None:
+    """先写临时文件再替换，避免留下半截记录。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.parent / f".{path.name}.tmp"
+    temp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    temp.replace(path)
+
+
+def _run_path(run_id: str) -> Path:
+    return RUNS_DIR / _safe_id(run_id) / "run.json"
+
+
 def _task_path(run_id: str, task_id: str) -> Path:
     return RUNS_DIR / _safe_id(run_id) / "tasks" / f"{_safe_id(task_id)}.json"
+
+
+def create_run(run_id: str, question: str, k: int) -> None:
+    """记录问题与检索参数；已存在时不覆盖，保证重复调用安全。"""
+    path = _run_path(run_id)
+    with _lock:
+        if path.is_file():
+            return
+        try:
+            _write_json(path, {
+                "run_id": run_id,
+                "question": question,
+                "k": k,
+                "created_at": _now(),
+                "plans": [],
+            })
+        except OSError:
+            logger.warning("运行记录写入失败，继续执行", exc_info=True)
+
+
+def append_plan(run_id: str, plan: dict) -> None:
+    """追加一轮任务计划；恢复时按顺序重放。"""
+    with _lock:
+        record = load_run(run_id)
+        if record is None:
+            return
+        record.setdefault("plans", []).append(plan)
+        try:
+            _write_json(_run_path(run_id), record)
+        except OSError:
+            logger.warning("任务计划写入失败，继续执行", exc_info=True)
+
+
+def load_run(run_id: str) -> dict | None:
+    """读取运行记录；不存在或损坏时返回 None。"""
+    path = _run_path(run_id)
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        logger.warning("运行记录读取失败", exc_info=True)
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def load_task(run_id: str, task_id: str) -> dict:
@@ -68,23 +129,14 @@ def read_stage(run_id: str, task_id: str, stage: str, digest: str):
 def write_stage(run_id: str, task_id: str, stage: str, digest: str, output) -> None:
     """写入阶段输出；落盘失败只记日志，不影响本次研究。"""
     path = _task_path(run_id, task_id)
-    try:
-        with _lock:
-            stages = load_task(run_id, task_id)
-            stages[stage] = {
-                "input_hash": digest,
-                "output": output,
-                "completed_at": datetime.now(timezone.utc).isoformat(),
-            }
-            path.parent.mkdir(parents=True, exist_ok=True)
-            temp = path.parent / f".{path.name}.tmp"
-            temp.write_text(
-                json.dumps(
-                    {"run_id": run_id, "task_id": task_id, "stages": stages},
-                    ensure_ascii=False,
-                ),
-                encoding="utf-8",
-            )
-            temp.replace(path)
-    except OSError:
-        logger.warning("检查点写入失败，继续执行", exc_info=True)
+    with _lock:
+        stages = load_task(run_id, task_id)
+        stages[stage] = {
+            "input_hash": digest,
+            "output": output,
+            "completed_at": _now(),
+        }
+        try:
+            _write_json(path, {"run_id": run_id, "task_id": task_id, "stages": stages})
+        except OSError:
+            logger.warning("检查点写入失败，继续执行", exc_info=True)
