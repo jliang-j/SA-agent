@@ -73,7 +73,7 @@ def test_followup(monkeypatch):
 
 
 def test_limit(monkeypatch):
-    """第三次调用不进入 DAG。"""
+    """第三次调用不进入执行器。"""
     calls = setup_flow(monkeypatch, [call([task()]), call([task("t2")], "c2"),
                                     call([task("t3")], "c3"), final()])
     result = agent.run_agent(object(), "研究问题")

@@ -134,14 +134,14 @@ function renderTrace(data) {
       const block = element("div", undefined, "task-detail");
       block.append(element("strong", `${planned.id} · ${planned.goal}`), element("p", `检索查询：${planned.query}`, "query"));
       if (info) block.append(element("p", `${outcomeLabels[info.outcome] ?? info.outcome ?? ""} · 检索 ${info.counts?.retrieved ?? "—"} 片段 · 提取 ${info.counts?.extracted ?? "—"} 条 · 核验通过 ${info.counts?.passed ?? "—"} 条`, "outcome"));
-      const nodes = element("div", undefined, "node-list");
+      const stageList = element("div", undefined, "node-list");
       for (const [name, label] of [["retrieve", "检索"], ["extract", "提取"], ["verify", "核验"]]) {
-        const state = task?.nodes?.[name];
+        const state = task?.stages?.[name];
         const node = element("span", `${label} · ${statusLabels[state] ?? "未执行"}`, "node");
         node.dataset.status = state ?? "skipped";
-        nodes.append(node);
+        stageList.append(node);
       }
-      block.append(nodes);
+      block.append(stageList);
       details.append(block);
     }
     container.append(details);

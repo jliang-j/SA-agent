@@ -1,7 +1,7 @@
 [project]
 name = "sa-agent"
 version = "0.1.0"
-description = "基于本地AI行业资料、工具调用与DAG编排的研究助手"
+description = "基于本地AI行业资料、工具调用与任务编排的研究助手"
 readme = "README.md"
 authors = [
     { name = "JL", email = "by335707@163.com" }

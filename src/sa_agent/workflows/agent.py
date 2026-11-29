@@ -55,7 +55,7 @@ def _make_tool(vector_store, k: int, history: list, trace: list):
         """
         nonlocal attempts
         plan = Plan.model_validate({"tasks": tasks})
-        # 同一消息的多个工具调用串行校验，工具内部的 DAG 仍支持并行。
+        # 同一消息的多个工具调用串行校验，工具内部的任务仍并行执行。
         with lock:
             if attempts >= 2:
                 trace.append({"step": "rejected", "reason": "研究调用已达上限"})
