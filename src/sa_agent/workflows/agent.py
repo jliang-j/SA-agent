@@ -97,7 +97,7 @@ def _make_tool(vector_store, k: int, history: list, trace: list):
 
 
 def _research(vector_store, question: str, k: int) -> dict:
-    """组织研究任务、调用工具并校验简报，返回未附加 trace 编号的结果。"""
+    """组织研究任务、调用工具并校验回答，返回未附加 trace 编号的结果。"""
     history, trace = [], []
     research = _make_tool(vector_store, k, history, trace)
     agent = create_agent(
@@ -129,7 +129,7 @@ def _research(vector_store, question: str, k: int) -> dict:
             "最终回答只输出合法JSON，不要Markdown围栏，结构为"
             '{"summary":"简短概述","findings":[{"text":"结论","evidence_ids":["E1"]}],"gaps":["资料缺口"]}。'
             "每条结论必须引用工具facts中已有的E编号，不得自造编号。"
-            f"整个简报findings最多{MAX_FINDINGS}条核心结论，不是每个任务各{MAX_FINDINGS}条。"
+            f"整个回答findings最多{MAX_FINDINGS}条核心结论，不是每个任务各{MAX_FINDINGS}条。"
             "按与原问题的相关性和重要性组织结论，不逐条复述证据库，不为凑满数量增加观点。"
             "相同或高度相近的观点合并表达，保留支持该结论的必要证据编号；一条结论可引用多个来源。"
             "不要把无关观点堆进一条长结论，也不要把年份、地域、口径不同或相互冲突的结论强行合并。"

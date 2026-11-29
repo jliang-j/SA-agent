@@ -8,7 +8,7 @@ MAX_FINDINGS = 8
 
 
 class Finding(BaseModel):
-    """一条研究结论及其引用的证据编号。"""
+    """一条结论及其引用的证据编号。"""
 
     model_config = ConfigDict(extra="forbid")
     text: Text
@@ -16,7 +16,7 @@ class Finding(BaseModel):
 
 
 class Report(BaseModel):
-    """结构化研究简报；概述不应引入结论列表之外的新事实。"""
+    """结构化回答：概述、带证据编号的结论与资料缺口。"""
 
     model_config = ConfigDict(extra="forbid")
     summary: Text
@@ -47,27 +47,27 @@ def collect_evidence(tasks: list[dict]) -> list[dict]:
 
 
 def parse_report(content: str, evidence: list[dict]) -> dict:
-    """校验简报格式与引用存在性，不判定结论是否得到证据的语义支持。"""
+    """校验回答格式与引用存在性，不判定结论是否得到证据的语义支持。"""
     try:
         report = Report.model_validate_json(content)
     except ValidationError as exc:
         if any(error["loc"] == ("findings",) and error["type"] == "too_long" for error in exc.errors()):
-            raise ValueError(f"研究简报最多包含{MAX_FINDINGS}条核心结论，模型返回超出上限") from exc
-        raise ValueError("研究简报格式无效") from exc
+            raise ValueError(f"回答最多包含{MAX_FINDINGS}条核心结论，模型返回超出上限") from exc
+        raise ValueError("回答格式无效") from exc
     except (ValueError, TypeError) as exc:
-        raise ValueError("研究简报格式无效") from exc
+        raise ValueError("回答格式无效") from exc
     known = {item["id"] for item in evidence}
     for finding in report.findings:
         if any(ref not in known for ref in finding.evidence_ids):
-            raise ValueError("研究简报引用了不存在的证据")
+            raise ValueError("回答引用了不存在的证据")
     if not report.findings and not report.gaps:
-        raise ValueError("没有研究结论时必须说明资料缺口")
+        raise ValueError("没有结论时必须说明资料缺口")
     return report.model_dump()
 
 
 def render_report(report: dict, evidence: list[dict]) -> str:
-    """将已校验的简报渲染为易读文本，来源字段由程序填写。"""
-    lines = ["## 概述", report["summary"], "", "## 研究结论"]
+    """将已校验的回答渲染为易读文本，来源字段由程序填写。"""
+    lines = ["## 概述", report["summary"], "", "## 结论"]
     used = set()
     for finding in report["findings"]:
         refs = finding["evidence_ids"]

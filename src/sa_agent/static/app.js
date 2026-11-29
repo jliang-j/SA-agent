@@ -148,7 +148,7 @@ function renderTrace(data) {
   }
 }
 
-/** 拉取本次请求的 trace 并渲染阶段耗时；接口失败不影响简报展示。 */
+/** 拉取本次请求的 trace 并渲染阶段耗时；接口失败不影响回答展示。 */
 async function renderTimeline(traceId) {
   const container = document.querySelector("#timeline");
   container.replaceChildren();

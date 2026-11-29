@@ -10,7 +10,7 @@ from sa_agent.workflows.agent import run_agent
 
 def main():
     """手动运行真实研究 Agent，保存完整结果并打印执行摘要。"""
-    parser = argparse.ArgumentParser(description="AI 行业研究助手手动测试")
+    parser = argparse.ArgumentParser(description="示例工作负载手动测试")
     parser.add_argument("--question", help="研究问题，不传则在终端输入")
     parser.add_argument("--k", type=int, default=3)
     parser.add_argument("--output", default="outputs/agent_result.json")

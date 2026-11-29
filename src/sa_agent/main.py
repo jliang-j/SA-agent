@@ -16,7 +16,10 @@ from sa_agent.workflows.research import run_research
 from sa_agent.workflows.agent import run_agent
 from sa_agent import documents
 
-app = FastAPI(title="SA-agent · AI 行业研究助手", description="基于本地AI行业资料组织研究任务，输出可追溯的简报与资料缺口。")
+app = FastAPI(
+    title="SA-agent · 可核验的 Agent 执行引擎",
+    description="模型负责规划，程序负责执行与核验；输出带编号引用、可回溯到原文的回答。",
+)
 logger = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
@@ -187,7 +190,7 @@ def research_question(request: QuestionRequest):
 
 @app.post("/agent/research")
 def agent_research(request: QuestionRequest):
-    """由 Agent 组织研究任务与补查，返回简报、证据和行动记录。"""
+    """由 Agent 组织研究任务与补查，返回回答、证据和行动记录。"""
     question = request.question.strip()
     if not question:
         raise HTTPException(status_code=400, detail="问题不能为空")

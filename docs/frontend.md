@@ -16,12 +16,12 @@ API 文档仍在 `/docs`。右上角文档库现支持上传和重试，详细�
 | 文件 | 职责 |
 |---|---|
 | `src/sa_agent/main.py` | 首页和 `/static` 路由，已有 API 保持不变 |
-| `src/sa_agent/static/index.html` | 输入、等待、错误、简报、证据弹窗和执行记录的结构 |
+| `src/sa_agent/static/index.html` | 输入、等待、错误、回答、证据弹窗和执行记录的结构 |
 | `src/sa_agent/static/style.css` | 浅色及绿色视觉样式，桌面和窄屏布局 |
 | `src/sa_agent/static/app.js` | 请求 `/agent/research`、状态切换、结果检查和安全文本渲染 |
 | `tests/test_frontend.py` | 页面及资源可访问性、原健康检查兼容性 |
 
-`app.js` 的主要函数：`submitResearch` 负责请求与恢复；`renderReport` 负责简报；
+`app.js` 的主要函数：`submitResearch` 负责请求与恢复；`renderReport` 负责回答；
 `showEvidence` 展开引用；`renderTrace` 展示完成后的执行记录。
 模型文本通过 `textContent` 渲染，不作为 HTML 执行。
 

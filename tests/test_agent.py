@@ -28,7 +28,7 @@ def call(tasks, call_id="c1"):
 
 
 def final(text="结束"):
-    """生成无证据场景下的合法简报消息。"""
+    """生成无证据场景下的合法回答消息。"""
     return AIMessage(content=json.dumps({
         "summary": text, "findings": [], "gaps": ["模拟资料不足"],
     }, ensure_ascii=False))
@@ -145,7 +145,7 @@ def test_evidence_filter(monkeypatch):
 def test_invalid_final(monkeypatch):
     """即使工具执行成功，也不能返回未通过校验的最终回答。"""
     setup_flow(monkeypatch, [call([task()]), AIMessage(content="未结构化的回答")])
-    with pytest.raises(ValueError, match="简报格式"):
+    with pytest.raises(ValueError, match="回答格式"):
         agent.run_agent(object(), "研究问题")
 
 
