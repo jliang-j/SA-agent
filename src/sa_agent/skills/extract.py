@@ -1,6 +1,8 @@
 
 from pydantic import BaseModel, Field, ValidationError
 
+from sa_agent.config import settings
+from sa_agent.core.retry import call_with_retry
 from sa_agent.llm import create_chat_model
 
 
@@ -92,7 +94,8 @@ def run_extract(data: dict) -> dict:
 {question}
 """
 
-    reply = create_chat_model().invoke(prompt)
+    model = create_chat_model()
+    reply = call_with_retry(lambda: model.invoke(prompt), attempts=settings.max_attempts)
 
     try:
         output = ExtractOut.model_validate_json(reply.content)

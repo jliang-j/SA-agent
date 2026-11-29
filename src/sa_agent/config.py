@@ -16,5 +16,8 @@ class Settings(BaseSettings):
     embedding_model: str = Field(
         validation_alias="EMBEDDING_MODEL",
     )
+    # 单次远程调用的超时与最大尝试次数；重试由 core.retry 统一负责。
+    request_timeout: float = Field(default=60.0, gt=0, validation_alias="REQUEST_TIMEOUT")
+    max_attempts: int = Field(default=3, ge=1, validation_alias="MODEL_MAX_ATTEMPTS")
 
 settings = Settings()

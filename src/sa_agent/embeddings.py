@@ -9,4 +9,6 @@ def create_embeddings() -> OpenAIEmbeddings:
         api_key=settings.api_key,
         base_url=settings.base_url,
         check_embedding_ctx_length=False,
+        request_timeout=settings.request_timeout,
+        max_retries=0,
     )

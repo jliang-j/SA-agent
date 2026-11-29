@@ -115,6 +115,11 @@ def current_trace() -> "Trace | None":
     return node.trace if node is not None else None
 
 
+def current_span() -> "Span | None":
+    """返回当前上下文的 span，供重试等横切逻辑记录属性。"""
+    return _current.get()
+
+
 @contextmanager
 def span(name: str, **attrs):
     """创建子 span；没有父节点时新建 trace，并在退出时结算。"""

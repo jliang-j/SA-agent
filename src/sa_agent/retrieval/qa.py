@@ -1,6 +1,8 @@
 
 from langchain_core.documents import Document
 
+from sa_agent.config import settings
+from sa_agent.core.retry import call_with_retry
 from sa_agent.llm import create_chat_model
 from sa_agent.retrieval.store import search_documents
 
@@ -53,7 +55,7 @@ def answer_question(
 """
 
     model = create_chat_model()
-    response = model.invoke(prompt)
+    response = call_with_retry(lambda: model.invoke(prompt), attempts=settings.max_attempts)
 
     return {
         "answer": response.content,
