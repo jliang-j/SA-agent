@@ -5,6 +5,7 @@ from langchain.tools import tool
 from langchain_core.messages import AIMessage
 from langchain_core.tools import ToolException
 
+from sa_agent.core import state
 from sa_agent.core import store as trace_store
 from sa_agent.core.errors import InvalidOutputError
 from sa_agent.core.trace import span
@@ -43,7 +44,7 @@ def _summarize(item: dict) -> dict:
             "outcome": outcome, "counts": counts, "facts": facts}
 
 
-def _make_tool(vector_store, k: int, history: list, trace: list):
+def _make_tool(vector_store, k: int, history: list, trace: list, run_id: str | None = None):
     """创建请求内独立的研究工具，限制执行次数并记录结果。"""
     lock = Lock()
     attempts = 0
@@ -75,7 +76,7 @@ def _make_tool(vector_store, k: int, history: list, trace: list):
             used_ids.update(t.id for t in plan.tasks)
             used_queries.update(t.query for t in plan.tasks)
             try:
-                batch = run_tasks(vector_store, plan.model_dump(), k=k)
+                batch = run_tasks(vector_store, plan.model_dump(), k=k, run_id=run_id)
             except Exception:
                 entry["status"] = "failed"
                 raise
@@ -97,10 +98,10 @@ def _make_tool(vector_store, k: int, history: list, trace: list):
     return research_tasks
 
 
-def _research(vector_store, question: str, k: int) -> dict:
+def _research(vector_store, question: str, k: int, run_id: str) -> dict:
     """组织研究任务、调用工具并校验回答，返回未附加 trace 编号的结果。"""
     history, trace = [], []
-    research = _make_tool(vector_store, k, history, trace)
+    research = _make_tool(vector_store, k, history, trace, run_id)
     agent = create_agent(
         model=create_chat_model(), tools=[research],
         system_prompt=(
@@ -174,14 +175,16 @@ def run_agent(vector_store, question: str, k: int = 3) -> dict:
     if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 10:
         raise ValueError("k 必须是 1 到 10 之间的整数")
 
+    run_id = state.new_run_id()
     node = None
     try:
-        with span("agent", question_len=len(question.strip()), k=k) as node:
-            payload = _research(vector_store, question.strip(), k)
+        with span("agent", question_len=len(question.strip()), k=k, run_id=run_id) as node:
+            payload = _research(vector_store, question.strip(), k, run_id)
     finally:
         if node is not None:
             # 失败请求同样落盘：异常路径的耗时与失败阶段才是最需要排查的数据。
             trace_store.save(node.trace)
 
     payload["trace_id"] = node.trace.trace_id
+    payload["run_id"] = run_id
     return payload

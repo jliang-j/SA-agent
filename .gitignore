@@ -49,6 +49,8 @@ data/documents/*
 outputs/
 # 本地执行记录，不纳入仓库
 data/traces/
+# 本地阶段检查点，不纳入仓库
+data/runs/
 
 # 本地副本，不纳入仓库
 py/

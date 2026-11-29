@@ -39,7 +39,7 @@ def setup_flow(monkeypatch, messages, failed=False):
     calls = []
     monkeypatch.setattr(agent, "create_chat_model", lambda: ToolModel(responses=messages))
 
-    def execute(store, plan, k):
+    def execute(store, plan, k, run_id=None):
         """返回模拟研究结果并记录实际调用。"""
         calls.append(plan)
         return {"tasks": [
@@ -122,7 +122,7 @@ def test_failed_tasks(monkeypatch):
 
 def test_evidence_filter(monkeypatch):
     """工具只向模型返回核验通过的事实，不暴露原始错误和未通过事实。"""
-    def execute(store, plan, k):
+    def execute(store, plan, k, run_id=None):
         """模拟混有通过和未通过事实的研究结果。"""
         return {"tasks": [{**task(), "status": "success", "verification": {"facts": [
             {"fact": "有效事实", "source": "demo.txt", "chunk_index": 0,

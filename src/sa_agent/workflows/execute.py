@@ -1,6 +1,7 @@
 import contextvars
 from concurrent.futures import ThreadPoolExecutor
 
+from sa_agent.core import state
 from sa_agent.core.trace import span
 from sa_agent.schemas import Plan, Task
 from sa_agent.skills.extract import run_extract
@@ -23,20 +24,32 @@ def _result_count(value) -> int | None:
     return None
 
 
-def run_task(vector_store, task: Task, k: int) -> dict:
-    """顺序执行检索、提取、核验；任一阶段失败后，后续阶段标记为跳过。"""
+def run_task(vector_store, task: Task, k: int, run_id: str | None = None) -> dict:
+    """顺序执行检索、提取、核验；任一阶段失败后，后续阶段标记为跳过。
+
+    传入 run_id 时按输入指纹复用检查点，使续跑幂等。
+    """
     states = {stage: "pending" for stage in STAGES}
     outputs = {"retrieval": None, "extraction": None, "verification": None}
     error = None
 
     with span("task", task_id=task.id, query=task.query) as task_span:
 
-        def step(name: str, call):
-            """执行一个阶段并记录状态，前序已失败时不再调用。"""
+        def step(name: str, inputs: dict, call):
+            """执行一个阶段并记录状态；前序已失败时不再调用，检查点命中则复用。"""
             nonlocal error
             if error is not None:
                 states[name] = "skipped"
                 return None
+
+            digest = state.input_hash(inputs) if run_id else ""
+            cached = state.read_stage(run_id, task.id, name, digest) if run_id else None
+            if cached is not None:
+                with span(name, task_id=task.id, cached=True):
+                    pass
+                states[name] = "cached"
+                return cached
+
             try:
                 with span(name, task_id=task.id) as stage_span:
                     value = call()
@@ -45,18 +58,24 @@ def run_task(vector_store, task: Task, k: int) -> dict:
                 states[name] = "failed"
                 error = exc
                 return None
+
             states[name] = "success"
+            if run_id:
+                state.write_stage(run_id, task.id, name, digest, value)
             return value
 
         outputs["retrieval"] = step(
-            "retrieve", lambda: run_retrieval(vector_store, task.query, k),
+            "retrieve", {"query": task.query, "k": k},
+            lambda: run_retrieval(vector_store, task.query, k),
         )
         # 检索保留查询词；提取依据完整研究目标，不修改上游结果。
         outputs["extraction"] = step(
-            "extract", lambda: run_extract({**outputs["retrieval"], "question": task.goal}),
+            "extract", {"goal": task.goal, "retrieval": outputs["retrieval"]},
+            lambda: run_extract({**outputs["retrieval"], "question": task.goal}),
         )
         outputs["verification"] = step(
-            "verify", lambda: run_verify(
+            "verify", {"extraction": outputs["extraction"], "retrieval": outputs["retrieval"]},
+            lambda: run_verify(
                 extracted=outputs["extraction"], retrieved=outputs["retrieval"],
             ),
         )
@@ -80,7 +99,7 @@ def run_task(vector_store, task: Task, k: int) -> dict:
     }
 
 
-def run_tasks(vector_store, plan: dict, k: int = 3) -> dict:
+def run_tasks(vector_store, plan: dict, k: int = 3, run_id: str | None = None) -> dict:
     """并行执行一轮计划中的独立任务，单任务失败不影响其他任务。"""
     checked = Plan.model_validate(plan)
     if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 10:
@@ -91,7 +110,7 @@ def run_tasks(vector_store, plan: dict, k: int = 3) -> dict:
         contexts = [contextvars.copy_context() for _ in checked.tasks]
         with ThreadPoolExecutor(max_workers=MAX_PARALLEL_TASKS) as pool:
             futures = [
-                pool.submit(context.run, run_task, vector_store, task, k)
+                pool.submit(context.run, run_task, vector_store, task, k, run_id)
                 for context, task in zip(contexts, checked.tasks)
             ]
             tasks = [future.result() for future in futures]
