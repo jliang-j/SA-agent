@@ -5,6 +5,8 @@ from langchain.tools import tool
 from langchain_core.messages import AIMessage
 from langchain_core.tools import ToolException
 
+from sa_agent.core import store as trace_store
+from sa_agent.core.trace import span
 from sa_agent.llm import create_chat_model
 from sa_agent.skills.extract import Fact
 from sa_agent.schemas import Plan, Task
@@ -94,12 +96,8 @@ def _make_tool(vector_store, k: int, history: list, trace: list):
     return research_tasks
 
 
-def run_agent(vector_store, question: str, k: int = 3) -> dict:
-    """使用 create_agent 组织研究与补查，返回回答、结果和行动记录。"""
-    if not isinstance(question, str) or not question.strip():
-        raise ValueError("问题不能为空，且必须是字符串")
-    if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 10:
-        raise ValueError("k 必须是 1 到 10 之间的整数")
+def _research(vector_store, question: str, k: int) -> dict:
+    """组织研究任务、调用工具并校验简报，返回未附加 trace 编号的结果。"""
     history, trace = [], []
     research = _make_tool(vector_store, k, history, trace)
     agent = create_agent(
@@ -154,3 +152,23 @@ def run_agent(vector_store, question: str, k: int = 3) -> dict:
     report = parse_report(final.content, evidence)
     return {"question": question.strip(), "answer": render_report(report, evidence),
             "report": report, "evidence": evidence, "tasks": history, "trace": trace}
+
+
+def run_agent(vector_store, question: str, k: int = 3) -> dict:
+    """使用 create_agent 组织研究与补查，返回回答、结果、行动记录与 trace 编号。"""
+    if not isinstance(question, str) or not question.strip():
+        raise ValueError("问题不能为空，且必须是字符串")
+    if isinstance(k, bool) or not isinstance(k, int) or not 1 <= k <= 10:
+        raise ValueError("k 必须是 1 到 10 之间的整数")
+
+    node = None
+    try:
+        with span("agent", question_len=len(question.strip()), k=k) as node:
+            payload = _research(vector_store, question.strip(), k)
+    finally:
+        if node is not None:
+            # 失败请求同样落盘：异常路径的耗时与失败阶段才是最需要排查的数据。
+            trace_store.save(node.trace)
+
+    payload["trace_id"] = node.trace.trace_id
+    return payload

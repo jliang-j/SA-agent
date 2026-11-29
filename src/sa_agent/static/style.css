@@ -790,3 +790,40 @@ textarea{
 }
 
 }
+
+/* 执行时间线：按 span 嵌套深度缩进，条宽表示占整条 trace 的比例 */
+#timeline{
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  margin-top:12px
+}
+.timeline-row{
+  display:grid;
+  grid-template-columns:minmax(88px,1.3fr) 3fr auto;
+  align-items:center;
+  gap:8px;
+  padding-left:calc(var(--depth,0) * 14px);
+  font-size:12px
+}
+.timeline-name{
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  color:#1f2328
+}
+.timeline-bar{
+  display:block;
+  height:8px;
+  min-width:2px;
+  border-radius:4px;
+  background:#7aa7ff
+}
+.timeline-row[data-status="failed"] .timeline-bar{
+  background:#e5534b
+}
+.timeline-ms{
+  color:#6b7280;
+  font-variant-numeric:tabular-nums;
+  text-align:right
+}

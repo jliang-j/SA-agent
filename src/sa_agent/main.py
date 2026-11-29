@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from sa_agent.core import store as trace_store
 from sa_agent.embeddings import create_embeddings
 from sa_agent.retrieval.ingest import ingest_text_file
 from sa_agent.retrieval.qa import answer_question
@@ -82,6 +83,21 @@ def retry_document(request: IngestRequest):
 def health_check():
     """检查 API 服务是否可响应，不调用模型。"""
     return {"status": "ok"}
+
+
+@app.get("/traces")
+def trace_list(limit: int = 20):
+    """列出最近的研究执行记录摘要，按时间倒序，便于定位慢请求。"""
+    return {"traces": trace_store.recent(limit)}
+
+
+@app.get("/traces/{trace_id}")
+def trace_detail(trace_id: str):
+    """返回单次研究的完整 span 时间线；记录只保留最近若干条。"""
+    data = trace_store.get(trace_id)
+    if data is None:
+        raise HTTPException(404, "执行记录不存在或已被清理")
+    return data
 
 
 @app.post("/documents/ingest")

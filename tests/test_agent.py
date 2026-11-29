@@ -61,6 +61,7 @@ def test_direct_finish(monkeypatch):
     assert result["report"]["summary"] == "研究回答"
     assert "研究回答" in result["answer"]
     assert result["tasks"][0]["id"] == "t1"
+    assert result["trace_id"].startswith("tr_")
 
 
 def test_followup(monkeypatch):

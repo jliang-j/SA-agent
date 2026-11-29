@@ -148,6 +148,41 @@ function renderTrace(data) {
   }
 }
 
+/** 拉取本次请求的 trace 并渲染阶段耗时；接口失败不影响简报展示。 */
+async function renderTimeline(traceId) {
+  const container = document.querySelector("#timeline");
+  container.replaceChildren();
+  if (!traceId) {
+    container.append(element("p", "本次未返回执行编号，无法读取时间线。", "muted"));
+    return;
+  }
+  try {
+    const response = await fetch(`/traces/${encodeURIComponent(traceId)}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!Array.isArray(data.spans)) throw new Error("时间线格式异常");
+    const total = Number(data.duration_ms) || 1;
+    const depthOf = new Map();
+    for (const span of data.spans) {
+      const depth = span.parent_id ? (depthOf.get(span.parent_id) ?? 0) + 1 : 0;
+      depthOf.set(span.span_id, depth);
+      const ms = Number(span.duration_ms ?? 0);
+      const row = element("div", undefined, "timeline-row");
+      row.dataset.status = span.status ?? "success";
+      row.style.setProperty("--depth", String(depth));
+      const bar = element("span", undefined, "timeline-bar");
+      bar.style.width = `${Math.max(2, Math.min(100, (ms / total) * 100))}%`;
+      const suffix = span.attrs?.task_id ? ` · ${span.attrs.task_id}` : "";
+      row.append(element("span", `${span.name}${suffix}`, "timeline-name"), bar,
+                 element("span", `${ms.toFixed(0)} ms`, "timeline-ms"));
+      container.append(row);
+    }
+    container.append(element("p", `trace ${data.trace_id} · 共 ${data.spans.length} 个阶段 · 总耗时 ${total.toFixed(0)} ms`, "muted"));
+  } catch (failure) {
+    container.append(element("p", `时间线读取失败：${failure.message}`, "muted"));
+  }
+}
+
 /** 在成功响应后更新统计及全部结果区域。 */
 function renderResult(data, seconds) {
   validateResult(data);
@@ -161,6 +196,7 @@ function renderResult(data, seconds) {
   }
   renderReport(data);
   renderTrace(data);
+  renderTimeline(data.trace_id);
   document.querySelector("#results").hidden = false;
   setStatus(data.report.findings.length ? "研究完成" : "资料不足", "done");
 }
