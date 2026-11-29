@@ -184,3 +184,14 @@ def test_invalid_input(question, k):
     """无效输入在调用模型前被拒绝。"""
     with pytest.raises(ValueError):
         agent.run_agent(object(), question, k)
+
+
+def test_degraded_gap(monkeypatch):
+    """分支失败时由程序补充缺口并标记降级，不依赖模型主动说明。"""
+    setup_flow(monkeypatch, [call([task()]), final("资料不足")], failed=True)
+
+    result = agent.run_agent(object(), "研究问题")
+
+    assert result["degraded"] is True
+    assert result["failed_tasks"] == 1
+    assert any("执行失败" in gap for gap in result["report"]["gaps"])

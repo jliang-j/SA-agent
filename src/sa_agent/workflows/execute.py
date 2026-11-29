@@ -61,12 +61,19 @@ def run_task(vector_store, task: Task, k: int) -> dict:
             ),
         )
 
+        verification = outputs["verification"] or {}
         if error is not None:
             task_span.mark_failed(type(error).__name__)
+            task_status = "failed"
+        elif verification.get("failed_count", 0):
+            # 分支跑完了，但存在未通过核验的事实，不能算成功。
+            task_status = "needs_review"
+        else:
+            task_status = "success"
 
     return {
         **task.model_dump(),
-        "status": "success" if error is None else "failed",
+        "status": task_status,
         "stages": states,
         "error": None if error is None else {"type": type(error).__name__, "message": str(error)},
         **outputs,

@@ -134,6 +134,7 @@ function renderTrace(data) {
       const block = element("div", undefined, "task-detail");
       block.append(element("strong", `${planned.id} · ${planned.goal}`), element("p", `检索查询：${planned.query}`, "query"));
       if (info) block.append(element("p", `${outcomeLabels[info.outcome] ?? info.outcome ?? ""} · 检索 ${info.counts?.retrieved ?? "—"} 片段 · 提取 ${info.counts?.extracted ?? "—"} 条 · 核验通过 ${info.counts?.passed ?? "—"} 条`, "outcome"));
+      if (task?.status === "needs_review") block.append(element("p", "部分事实未通过核验，结论只采用已核验部分。", "muted"));
       const stageList = element("div", undefined, "node-list");
       for (const [name, label] of [["retrieve", "检索"], ["extract", "提取"], ["verify", "核验"]]) {
         const state = task?.stages?.[name];

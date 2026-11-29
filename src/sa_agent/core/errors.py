@@ -70,3 +70,11 @@ def classify(exc: BaseException) -> str:
 def is_retryable(exc: BaseException) -> bool:
     """该错误是否值得退避重试。"""
     return classify(exc) == RETRYABLE
+
+
+HTTP_STATUS = {RETRYABLE: 503, INVALID_OUTPUT: 422, FATAL: 500}
+
+
+def http_status(exc: BaseException) -> int:
+    """接口层状态码：暂时性故障返回 503，模型输出问题返回 422，其余 500。"""
+    return HTTP_STATUS[classify(exc)]

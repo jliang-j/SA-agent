@@ -1,5 +1,6 @@
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from sa_agent.core.errors import InvalidOutputError
 from sa_agent.skills.extract import Fact
 from sa_agent.schemas import Text
 
@@ -30,10 +31,11 @@ def evidence_key(fact: dict) -> tuple:
 
 
 def collect_evidence(tasks: list[dict]) -> list[dict]:
-    """从成功任务中收集通过核验的事实，按首次出现顺序分配请求内编号。"""
+    """从已完成的分支中收集通过核验的事实，按首次出现顺序分配请求内编号。"""
     evidence, seen = [], set()
     for task in tasks:
-        if task["status"] != "success":
+        # 存在未通过核验的事实时状态为 needs_review，其中已通过的部分仍然有效。
+        if task["status"] not in {"success", "needs_review"}:
             continue
         for fact in task["verification"]["facts"]:
             if fact["status"] != "passed":
@@ -52,16 +54,18 @@ def parse_report(content: str, evidence: list[dict]) -> dict:
         report = Report.model_validate_json(content)
     except ValidationError as exc:
         if any(error["loc"] == ("findings",) and error["type"] == "too_long" for error in exc.errors()):
-            raise ValueError(f"回答最多包含{MAX_FINDINGS}条核心结论，模型返回超出上限") from exc
-        raise ValueError("回答格式无效") from exc
+            raise InvalidOutputError(
+                f"回答最多包含{MAX_FINDINGS}条核心结论，模型返回超出上限"
+            ) from exc
+        raise InvalidOutputError("回答格式无效") from exc
     except (ValueError, TypeError) as exc:
-        raise ValueError("回答格式无效") from exc
+        raise InvalidOutputError("回答格式无效") from exc
     known = {item["id"] for item in evidence}
     for finding in report.findings:
         if any(ref not in known for ref in finding.evidence_ids):
-            raise ValueError("回答引用了不存在的证据")
+            raise InvalidOutputError("回答引用了不存在的证据")
     if not report.findings and not report.gaps:
-        raise ValueError("没有结论时必须说明资料缺口")
+        raise InvalidOutputError("没有结论时必须说明资料缺口")
     return report.model_dump()
 
 

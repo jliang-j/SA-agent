@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from sa_agent.core import store as trace_store
+from sa_agent.core.errors import http_status
 from sa_agent.embeddings import create_embeddings
 from sa_agent.retrieval.ingest import ingest_text_file
 from sa_agent.retrieval.qa import answer_question
@@ -27,6 +28,18 @@ app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 DOCUMENTS_DIR = Path("data/documents")
 VECTOR_STORE_DIR = Path("data/chroma")
 COLLECTION_NAME = "industry_documents"
+
+
+def _http_error(exc: Exception, fallback: str) -> HTTPException:
+    """按错误分类选择状态码；对外只给稳定提示，不暴露内部异常详情。"""
+    status = http_status(exc)
+    if status == 503:
+        detail = "模型服务暂时不可用，请稍后重试"
+    elif status == 422:
+        detail = "模型输出不符合要求，请调整问题后重试"
+    else:
+        detail = fallback
+    return HTTPException(status_code=status, detail=detail)
 
 
 @app.get("/", include_in_schema=False)
@@ -155,10 +168,7 @@ def ask_question(request: QuestionRequest):
             k=request.k,
         )
     except Exception as exc:
-        raise HTTPException(
-            status_code=500,
-            detail="问答处理失败，请检查服务日志",
-        ) from exc
+        raise _http_error(exc, "问答处理失败，请检查服务日志") from exc
 
 @app.post("/research")
 def research_question(request: QuestionRequest):
@@ -182,10 +192,7 @@ def research_question(request: QuestionRequest):
             k=request.k,
         )
     except Exception as exc:
-        raise HTTPException(
-            status_code=500,
-            detail="研究流程执行失败，请检查服务日志",
-        ) from exc
+        raise _http_error(exc, "研究流程执行失败，请检查服务日志") from exc
 
 
 @app.post("/agent/research")
@@ -203,7 +210,4 @@ def agent_research(request: QuestionRequest):
         return run_agent(vector_store=vector_store, question=question, k=request.k)
     except Exception as exc:
         logger.exception("Agent 研究执行失败")
-        raise HTTPException(
-            status_code=500,
-            detail="智能体研究执行失败，请检查服务日志",
-        ) from exc
+        raise _http_error(exc, "智能体研究执行失败，请检查服务日志") from exc

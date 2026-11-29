@@ -6,6 +6,7 @@ from langchain_core.messages import AIMessage
 from langchain_core.tools import ToolException
 
 from sa_agent.core import store as trace_store
+from sa_agent.core.errors import InvalidOutputError
 from sa_agent.core.trace import span
 from sa_agent.llm import create_chat_model
 from sa_agent.skills.extract import Fact
@@ -144,14 +145,26 @@ def _research(vector_store, question: str, k: int) -> dict:
     final = result["messages"][-1]
     if not history:
         #模型从不调工具、凭常识直接回答
-        raise ValueError("Agent 未执行有效研究，不能直接返回回答")
+        raise InvalidOutputError("Agent 未执行有效研究，不能直接返回回答")
     if not isinstance(final, AIMessage) or final.tool_calls or not final.content:
         #最后一条不是 AI 消息（异常路径）/模型还想调工具但被 recursion_limit 截断/空回答
-        raise ValueError("Agent 未生成最终回答")
+        raise InvalidOutputError("Agent 未生成最终回答")
     evidence = collect_evidence(history)
     report = parse_report(final.content, evidence)
-    return {"question": question.strip(), "answer": render_report(report, evidence),
-            "report": report, "evidence": evidence, "tasks": history, "trace": trace}
+    # 分支失败与未通过核验由程序补充，不依赖模型是否主动说明缺口。
+    failed = [item for item in history if item["status"] == "failed"]
+    review = [item for item in history if item["status"] == "needs_review"]
+    if failed:
+        report["gaps"].append(f"{len(failed)} 个研究分支执行失败，相关方面可能缺失。")
+    if review:
+        report["gaps"].append(f"{len(review)} 个分支存在未通过核验的事实，结论只采用已核验部分。")
+    return {
+        "question": question.strip(),
+        "answer": render_report(report, evidence),
+        "report": report, "evidence": evidence, "tasks": history, "trace": trace,
+        "degraded": bool(failed or review),
+        "failed_tasks": len(failed),
+    }
 
 
 def run_agent(vector_store, question: str, k: int = 3) -> dict:
