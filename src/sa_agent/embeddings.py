@@ -11,4 +11,6 @@ def create_embeddings() -> OpenAIEmbeddings:
         check_embedding_ctx_length=False,
         request_timeout=settings.request_timeout,
         max_retries=0,
+        # 单次请求的文本条数；部分平台上限为 20，默认留出余量。
+        chunk_size=settings.embedding_batch_size,
     )

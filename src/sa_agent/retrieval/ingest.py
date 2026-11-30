@@ -3,6 +3,8 @@ from pathlib import Path
 
 from langchain_core.embeddings import Embeddings
 
+from sa_agent.config import settings
+from sa_agent.core.retry import call_with_retry
 from sa_agent.retrieval.loader import load_and_split_document
 from sa_agent.retrieval.store import create_persistent_vector_store
 
@@ -49,7 +51,11 @@ def ingest_document_file(
 
         ids = [_generate_document_id(document) for document in documents]
         old = vector_store.get(where={"source_path": source_path})
-        vector_store.add_documents(documents=documents, ids=ids)
+        # 稳定 ID 让重试安全：重复写入是覆盖而不是追加。
+        call_with_retry(
+            lambda: vector_store.add_documents(documents=documents, ids=ids),
+            attempts=settings.max_attempts,
+        )
         stale = list(set(old["ids"]) - set(ids))
         if stale:
             vector_store.delete(ids=stale)
