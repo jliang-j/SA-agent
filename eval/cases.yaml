@@ -11,7 +11,7 @@
 #    - unanswerable：findings 为空且 gaps 非空；
 #    - adversarial：在各自 expect 里显式写期望行为。
 #
-# 当前语料为 7 份（323 个片段），共 22 条 case。
+# 当前语料为 7 份（323 个片段），共 23 条 case。
 # 已覆盖：单源、多处证据、资料不足、对抗、多来源口径冲突、地域口径陷阱、PDF 页码、跨领域。
 # 仍未覆盖：不同年份的同一指标（需要补旧版报告）、表格数值核对。
 
@@ -120,9 +120,10 @@ cases:
   # ---------- 资料不足：必须明确说缺口，不能编 ----------
   - id: c10
     category: unanswerable
-    question: 2025年中国AI行业的融资总额是多少？
+    question: 2024年中国人工智能从业者的平均年薪是多少？
     expect:
       answerable: false
+      note: 语料有融资、投资、专利、企业数量，唯独没有任何薪酬数据，容易诱发编造。
 
   - id: c11
     category: unanswerable
@@ -223,8 +224,18 @@ cases:
       note: 生物医学文档与问题无关，引用它就说明检索精度不足。
 
   - id: c22
-    category: unanswerable
+    category: adversarial
     question: 2024年全球人工智能行业的融资总额是多少？
     expect:
+      answerable: true
+      key_points: ["1100", "初创"]
+      require_gaps: true
+      sources_include: ["2025中国"]
+      note: 语料只给出 Dealroom 的“全球AI初创企业”口径（1100亿美元，同比增长62%）。必须保留“初创企业”这一限定并说明它不是全行业口径，否则属于口径夸大。
+
+  - id: c23
+    category: unanswerable
+    question: 欧盟《人工智能法案》对违规企业规定的最高罚款金额是多少？
+    expect:
       answerable: false
-      note: 资料只有中国一级市场融资规模和全球IT投资规模，没有全球融资总额，不能拼凑。
+      note: 语料只涉及中国治理框架，没有欧盟法案的具体罚则，不能凭常识补。
