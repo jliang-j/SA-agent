@@ -57,7 +57,7 @@ def run_extract(data: dict) -> dict:
     )
 
     prompt = f"""
-你是AI行业研究中的信息提取助手。
+你是资料信息提取助手。
 
 请根据用户问题，从提供的资料中提取有直接依据的事实。
 只输出合法 JSON，不要添加 Markdown 代码围栏或其他解释。
