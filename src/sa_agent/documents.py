@@ -53,6 +53,16 @@ def _read_status(directory: Path) -> dict:
     return data
 
 
+def _write_status(directory: Path, data: dict) -> None:
+    """原子替换状态文件；调用方负责持有锁。"""
+    temp = directory / f".status-{uuid4().hex}.tmp"
+    try:
+        temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp.replace(directory / ".document_status.json")
+    finally:
+        temp.unlink(missing_ok=True)
+
+
 def _set_status(directory: Path, filename: str, status: str, **fields) -> dict:
     """在单进程内互斥并原子替换状态文件，保留每个文件的最新状态。"""
     with _lock:
@@ -60,13 +70,17 @@ def _set_status(directory: Path, filename: str, status: str, **fields) -> dict:
         record = {"filename": filename, "status": status,
                   "updated_at": datetime.now(timezone.utc).isoformat(), **fields}
         data[filename] = record
-        temp = directory / f".status-{uuid4().hex}.tmp"
-        try:
-            temp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-            temp.replace(directory / ".document_status.json")
-        finally:
-            temp.unlink(missing_ok=True)
+        _write_status(directory, data)
         return record
+
+
+def _remove_status(directory: Path, filename: str) -> None:
+    """删除状态记录；没有记录时保持原样。"""
+    with _lock:
+        data = _read_status(directory)
+        if filename in data:
+            data.pop(filename)
+            _write_status(directory, data)
 
 
 def import_document(directory: Path, filename: str, store_dir: Path, collection: str) -> dict:
@@ -113,6 +127,43 @@ def upload_document(directory: Path, filename: str, stream, store_dir: Path, col
     except FileExistsError as exc:
         raise DocumentError(409, "同名文件已存在，请重命名上传；失败文档可直接重试导入") from exc
     return import_document(directory, filename, store_dir, collection)
+
+
+def delete_document(directory: Path, filename: str, store_dir: Path, collection: str) -> dict:
+    """删除资料：先清向量，再删文件，最后清状态记录。
+
+    先清向量，因为"引用指向已删除文件"比"文件还在但未入库"更难排查。
+    文件已不存在但索引仍在时允许调用，用于清理改名留下的历史孤儿。
+    """
+    path = document_path(directory, filename)
+    with _lock:
+        if str(path) in _active:
+            raise DocumentError(409, "该文档正在处理中，请稍后重试")
+
+    removed = 0
+    if store_dir.exists():
+        store = create_persistent_vector_store(
+            persist_directory=store_dir, collection_name=collection,
+        )
+        existing = store.get(where={"source_path": str(path)})
+        ids = list(existing.get("ids") or [])
+        if ids:
+            store.delete(ids=ids)
+            removed = len(ids)
+
+    existed = path.is_file()
+    if existed:
+        try:
+            path.unlink()
+        except OSError as exc:
+            logger.exception("删除文档文件失败")
+            raise DocumentError(500, "文档文件删除失败，请检查服务日志") from exc
+
+    if not existed and removed == 0:
+        raise DocumentError(404, "文档不存在")
+
+    _remove_status(directory, filename)
+    return {"filename": filename, "deleted_chunks": removed}
 
 
 def list_documents(directory: Path, store_dir: Path, collection: str) -> dict:

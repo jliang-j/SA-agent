@@ -97,6 +97,20 @@ def retry_document(request: IngestRequest):
         raise HTTPException(500, "重试导入失败，请检查服务日志") from exc
 
 
+@app.post("/documents/delete")
+def delete_document(request: IngestRequest):
+    """删除资料及其全部片段；文件已删除但索引残留时用于清理孤儿。"""
+    try:
+        return documents.delete_document(
+            DOCUMENTS_DIR, request.filename, VECTOR_STORE_DIR, COLLECTION_NAME,
+        )
+    except documents.DocumentError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
+    except Exception as exc:
+        logger.exception("删除文档失败")
+        raise HTTPException(500, "删除文档失败，请检查服务日志") from exc
+
+
 @app.get("/health")
 def health_check():
     """检查 API 服务是否可响应，不调用模型。"""

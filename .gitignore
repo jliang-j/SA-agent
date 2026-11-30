@@ -39,10 +39,8 @@ docs/refactor-plan.md
 data/documents/.document_status.json
 data/documents/.status-*.tmp
 
-# 本地上传资料，只提交自编示例
+# 本地资料，不纳入仓库；只提交评测集与来源说明
 data/documents/*
-!data/documents/ai_industry_governance.txt
-!data/documents/ai_industry_risks.txt
 
 # 测试缓存与本地研究输出
 .pytest_cache/

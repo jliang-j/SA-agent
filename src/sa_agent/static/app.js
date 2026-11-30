@@ -37,7 +37,7 @@ function setBusy(value) {
 
 /** 导入与研究不同时提交，避免同页操作期间知识库发生变化。 */
 function updateControls() {
-  for (const control of document.querySelectorAll("#research-form textarea, #research-form select, #research-form button, .example, #upload-form input, #upload-form button, .retry-document")) control.disabled = busy || documentBusy;
+  for (const control of document.querySelectorAll("#research-form textarea, #research-form select, #research-form button, .example, #upload-form input, #upload-form button, .retry-document, .delete-document")) control.disabled = busy || documentBusy;
 }
 
 /** 统一显示文件来源，PDF额外显示从1开始的页码。 */
@@ -269,6 +269,10 @@ async function loadDocuments() {
         retry.addEventListener("click", () => retryDocument(item.filename));
         row.append(retry);
       }
+      const remove = element("button", "删除", "text-button delete-document");
+      remove.type = "button";
+      remove.addEventListener("click", () => deleteDocument(item.filename));
+      row.append(remove);
       container.append(row);
     }
     if (!data.documents.length) container.append(element("p", "暂无文档，请先上传研究资料。", "muted"));
@@ -279,7 +283,7 @@ async function loadDocuments() {
 }
 
 /** 统一处理上传和重试的等待、错误与列表刷新。 */
-async function importAction(action) {
+async function importAction(action, describe) {
   if (busy || documentBusy) return;
   documentBusy = true;
   updateControls();
@@ -289,7 +293,9 @@ async function importAction(action) {
   message.textContent = "正在上传或导入，请稍候；关闭窗口不会取消处理。";
   try {
     const result = await action();
-    message.textContent = `${result.filename} 已导入，共 ${result.chunks_count} 个片段。可重新发起研究。`;
+    message.textContent = describe
+      ? describe(result)
+      : `${result.filename} 已导入，共 ${result.chunks_count} 个片段。可重新发起研究。`;
     document.querySelector("#document-file").value = "";
   } catch (failure) {
     message.textContent = "本次导入未完成。";
@@ -321,6 +327,20 @@ async function uploadDocument(event) {
 /** 对失败或尚未导入的已有文件重试，不重新上传文件。 */
 async function retryDocument(filename) {
   await importAction(() => documentRequest("/documents/retry", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({filename})}));
+}
+
+/** 删除资料及其全部片段；先确认再发送，避免误删。 */
+async function deleteDocument(filename) {
+  if (busy || documentBusy) return;
+  if (!window.confirm(`删除「${filename}」及其全部片段？此操作不可撤销。`)) return;
+  await importAction(
+    () => documentRequest("/documents/delete", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({filename}),
+    }),
+    result => `${result.filename} 已删除，清理 ${result.deleted_chunks} 个片段。`,
+  );
 }
 
 form.addEventListener("submit", submitResearch);
