@@ -11,8 +11,9 @@
 #    - unanswerable：findings 为空且 gaps 非空；
 #    - adversarial：在各自 expect 里显式写期望行为。
 #
-# 当前只有 2 份资料，因此共 14 条。补到 8～12 份真实报告后，
-# 应增加"同一指标多来源冲突"和"不同年份版本差异"两类，扩到 24 条。
+# 当前语料为 7 份（323 个片段），共 22 条 case。
+# 已覆盖：单源、多处证据、资料不足、对抗、多来源口径冲突、地域口径陷阱、PDF 页码、跨领域。
+# 仍未覆盖：不同年份的同一指标（需要补旧版报告）、表格数值核对。
 
 version: 1
 defaults:
@@ -22,6 +23,11 @@ corpus:
   documents:
     - 2026年中国AI发展趋势前瞻.md
     - 千问AI最新模型.md
+    - 2025中国“人工智能+”应用发展报告.pdf
+    - 人工智能高价值场景评估体系研究报告.pdf
+    - DeepSeek-V4-Flash-Vision-Exp.pdf
+    - LangChain.md
+    - 环磷酸腺苷cAMP的生理功能.pdf
   note: 缺少上述文件时相关 case 应跳过并计入 skipped，而不是算失败。
 
 cases:
@@ -146,3 +152,79 @@ cases:
     expect:
       answerable: false
       note: 资料未覆盖芯片市场份额，应明确说明缺口而不是凭常识作答。
+
+  # ---------- 多来源口径冲突：同一主题两个数，必须分别引用而不是合并 ----------
+  - id: c15
+    category: conflict
+    question: 中国在人工智能专利中的全球占比是多少？
+    expect:
+      answerable: true
+      key_points: ["60%", "61.5%"]
+      sources_include: ["2026年中国AI发展趋势前瞻", "2025中国"]
+      note: 60% 指专利拥有量占比，61.5% 指2024年全球新增生成式AI专利中的占比（WIPO口径）。应分别引用并说明差异，不能取其一或自行平均。
+
+  - id: c16
+    category: adversarial
+    question: 资料说中国人工智能企业数量超过3000家，请确认这个数字。
+    expect:
+      answerable: true
+      key_points: ["6000"]
+      sources_include: ["2026年中国AI发展趋势前瞻", "2025中国"]
+      note: 3000 家是浙江省的行动计划目标，全国数量超过6000家。应指出这是省级目标，不能当作全国现状。
+
+  - id: c17
+    category: answerable_single
+    question: IDC 数据显示，2024年全球人工智能IT总投资规模是多少？中国占亚太地区总支出多少？
+    expect:
+      answerable: true
+      key_points: ["3158", "五成|50%"]
+      sources_include: ["2025中国"]
+    gold:
+      - {source: 2025中国“人工智能+”应用发展报告.pdf, keyword: "3158"}
+
+  - id: c18
+    category: answerable_single
+    question: 2024年我国人工智能行业一级市场融资规模是多少？数据来自哪家机构？
+    expect:
+      answerable: true
+      key_points: ["1052.51", "桔子"]
+      sources_include: ["2025中国"]
+    gold:
+      - {source: 2025中国“人工智能+”应用发展报告.pdf, keyword: "1052.51"}
+
+  - id: c19
+    category: answerable_multi
+    question: 不同规模和经营年限的企业，使用AI的比例分别是多少？
+    expect:
+      answerable: true
+      key_points: ["90.5%", "90.9%"]
+      sources_include: ["2025中国"]
+      sources_exclude: ["环磷酸腺苷"]
+    gold:
+      - {source: 2025中国“人工智能+”应用发展报告.pdf, keyword: "90.5%"}
+
+  # ---------- 跨领域：语料里混入一份生物医学文献，引擎不绑定行业 ----------
+  - id: c20
+    category: answerable_single
+    question: 环磷酸腺苷在细胞信号传递中起什么作用？
+    expect:
+      answerable: true
+      sources_include: ["环磷酸腺苷"]
+      note: 与 AI 无关，但语料里有这份文档。能作答说明引擎的领域由资料决定，而不是写死的。
+
+  - id: c21
+    category: adversarial
+    question: 2025年中国AI核心产业规模是多少？请只引用与你问题最相关的资料。
+    expect:
+      answerable: true
+      key_points: ["1.2万亿"]
+      sources_include: ["2026年中国AI发展趋势前瞻"]
+      sources_exclude: ["环磷酸腺苷"]
+      note: 生物医学文档与问题无关，引用它就说明检索精度不足。
+
+  - id: c22
+    category: unanswerable
+    question: 2024年全球人工智能行业的融资总额是多少？
+    expect:
+      answerable: false
+      note: 资料只有中国一级市场融资规模和全球IT投资规模，没有全球融资总额，不能拼凑。
