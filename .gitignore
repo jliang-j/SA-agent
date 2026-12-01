@@ -31,10 +31,6 @@ data/chroma/
 .DS_Store
 Thumbs.db
 desktop.ini
-writing-block.md
-docs/next-steps.md
-# 内部开发计划，不纳入仓库
-docs/refactor-plan.md
 # 本地文档导入状态
 data/documents/.document_status.json
 data/documents/.status-*.tmp
