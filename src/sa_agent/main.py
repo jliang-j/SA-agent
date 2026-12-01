@@ -2,11 +2,12 @@
 import logging
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from sa_agent.core import security
 from sa_agent.core import store as trace_store
 from sa_agent.core.errors import http_status
 from sa_agent.embeddings import create_embeddings
@@ -24,6 +25,16 @@ app = FastAPI(
 logger = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+@app.middleware("http")
+async def enforce_access(request: Request, call_next):
+    """业务接口统一做 API Key 与限流校验；健康检查和静态资源不受影响。"""
+    rejection = security.check(request)
+    if rejection is not None:
+        status, detail = rejection
+        return JSONResponse({"detail": detail}, status_code=status)
+    return await call_next(request)
 
 DOCUMENTS_DIR = Path("data/documents")
 VECTOR_STORE_DIR = Path("data/chroma")

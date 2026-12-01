@@ -26,5 +26,8 @@ class Settings(BaseSettings):
     # 单次远程调用的超时与最大尝试次数；重试由 core.retry 统一负责。
     request_timeout: float = Field(default=60.0, gt=0, validation_alias="REQUEST_TIMEOUT")
     max_attempts: int = Field(default=3, ge=1, validation_alias="MODEL_MAX_ATTEMPTS")
+    # 访问控制：不配置密钥时仅限本地开发；配置后所有业务接口要求 X-API-Key。
+    api_access_key: str | None = Field(default=None, validation_alias="API_ACCESS_KEY")
+    rate_limit_per_minute: int = Field(default=30, ge=1, validation_alias="RATE_LIMIT_PER_MINUTE")
 
 settings = Settings()
