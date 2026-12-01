@@ -26,16 +26,16 @@ function setStatus(text, state) {
   document.querySelector("#status-message").textContent = text;
 }
 
-/** 控制提交和输入状态，防止同一次研究被重复发起。 */
+/** 控制提交和输入状态，防止同一次查证被重复发起。 */
 function setBusy(value) {
   busy = value;
   updateControls();
-  document.querySelector("#submit-label").textContent = value ? "研究中，请稍候" : "开始研究";
+  document.querySelector("#submit-label").textContent = value ? "查证中，请稍候" : "开始查证";
   document.querySelector("#loading").hidden = !value;
   document.querySelector(".content").setAttribute("aria-busy", String(value));
 }
 
-/** 导入与研究不同时提交，避免同页操作期间知识库发生变化。 */
+/** 导入与查证不同时提交，避免同页操作期间知识库发生变化。 */
 function updateControls() {
   for (const control of document.querySelectorAll("#research-form textarea, #research-form select, #research-form button, .example, #upload-form input, #upload-form button, .retry-document, .delete-document")) control.disabled = busy || documentBusy;
 }
@@ -46,7 +46,7 @@ function sourceLabel(item) {
   return `${item.source}${page} · 片段 ${item.chunk_index ?? "未标注"}`;
 }
 
-/** 校验渲染所需字段，避免将异常响应误展示为研究成功。 */
+/** 校验渲染所需字段，避免将异常响应误展示为查证成功。 */
 function validateResult(data) {
   const report = data?.report;
   if (typeof data?.question !== "string" || typeof report?.summary !== "string"
@@ -113,7 +113,7 @@ function renderReport(data) {
   if (!data.evidence.length) sources.append(element("p", "本次暂无可引用证据。", "muted"));
 }
 
-/** 展示研究调用、任务计划和实际节点结果，不模拟实时执行。 */
+/** 展示查证调用、任务计划和实际节点结果，不模拟实时执行。 */
 function renderTrace(data) {
   const container = document.querySelector("#trace");
   container.replaceChildren();
@@ -125,7 +125,7 @@ function renderTrace(data) {
     }
     const details = element("details", undefined, "trace-call");
     details.open = entry.call === 1;
-    const title = element("summary", `第 ${entry.call} 次研究 · ${entry.plan?.tasks?.length ?? 0} 个任务`);
+    const title = element("summary", `第 ${entry.call} 次查证 · ${entry.plan?.tasks?.length ?? 0} 个任务`);
     title.append(element("span", entry.status === "completed" ? "已完成" : entry.status === "rejected" ? "已拒绝" : "执行失败", "trace-status"));
     details.append(title);
     for (const planned of entry.plan?.tasks ?? []) {
@@ -190,7 +190,7 @@ function renderResult(data, seconds) {
   const metrics = document.querySelector("#metrics");
   const count = data.trace.filter(entry => entry.step === "research").length;
   metrics.replaceChildren();
-  for (const [value, label] of [[count, "次研究"], [data.tasks.length, "个任务"], [data.evidence.length, "条证据"], [seconds, "秒"]]) {
+  for (const [value, label] of [[count, "次查证"], [data.tasks.length, "个任务"], [data.evidence.length, "条证据"], [seconds, "秒"]]) {
     const metric = element("span");
     metric.append(element("strong", String(value)), document.createTextNode(label));
     metrics.append(metric);
@@ -199,10 +199,10 @@ function renderResult(data, seconds) {
   renderTrace(data);
   renderTimeline(data.trace_id);
   document.querySelector("#results").hidden = false;
-  setStatus(data.report.findings.length ? "研究完成" : "资料不足", "done");
+  setStatus(data.report.findings.length ? "查证完成" : "资料不足", "done");
 }
 
-/** 提交真实研究请求，覆盖等待、HTTP 错误和网络失败状态。 */
+/** 提交真实查证请求，覆盖等待、HTTP 错误和网络失败状态。 */
 async function submitResearch(event) {
   event.preventDefault();
   if (busy || documentBusy) return;
@@ -210,7 +210,7 @@ async function submitResearch(event) {
   const error = document.querySelector("#error");
   error.hidden = true;
   if (!text) {
-    error.textContent = "请输入有效的研究问题，不能仅包含空格。";
+    error.textContent = "请输入有效的问题，不能仅包含空格。";
     error.hidden = false;
     question.focus();
     return;
@@ -220,7 +220,7 @@ async function submitResearch(event) {
   document.querySelector("#results").hidden = true;
   document.querySelector("#elapsed").textContent = "0";
   setBusy(true);
-  setStatus("研究中", "busy");
+  setStatus("查证中", "busy");
   const timer = setInterval(() => { document.querySelector("#elapsed").textContent = String(Math.floor((performance.now() - started) / 1000)); }, 1000);
   try {
     const response = await fetch("/agent/research", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: text, k: Number(document.querySelector("#k").value)})});
@@ -229,11 +229,11 @@ async function submitResearch(event) {
     if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : `请求失败（HTTP ${response.status}），请检查输入或服务日志。`);
     renderResult(data, Math.round((performance.now() - started) / 1000));
   } catch (failure) {
-    error.textContent = failure instanceof TypeError ? "无法连接研究服务，请确认服务仍在运行后重试。" : failure.message || "研究失败，请稍后重试。";
+    error.textContent = failure instanceof TypeError ? "无法连接查证服务，请确认服务仍在运行后重试。" : failure.message || "查证失败，请稍后重试。";
     error.hidden = false;
     document.querySelector("#results").hidden = true;
     document.querySelector("#empty").hidden = false;
-    setStatus("研究失败", "error");
+    setStatus("查证失败", "error");
   } finally {
     clearInterval(timer);
     setBusy(false);
@@ -275,7 +275,7 @@ async function loadDocuments() {
       row.append(remove);
       container.append(row);
     }
-    if (!data.documents.length) container.append(element("p", "暂无文档，请先上传研究资料。", "muted"));
+    if (!data.documents.length) container.append(element("p", "暂无文档，请先上传查证资料。", "muted"));
     updateControls();
   } catch (error) {
     container.replaceChildren(element("p", `列表读取失败：${error.message}`, "error"));
@@ -295,7 +295,7 @@ async function importAction(action, describe) {
     const result = await action();
     message.textContent = describe
       ? describe(result)
-      : `${result.filename} 已导入，共 ${result.chunks_count} 个片段。可重新发起研究。`;
+      : `${result.filename} 已导入，共 ${result.chunks_count} 个片段。可重新发起查证。`;
     document.querySelector("#document-file").value = "";
   } catch (failure) {
     message.textContent = "本次导入未完成。";
