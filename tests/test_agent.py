@@ -28,7 +28,7 @@ def call(tasks, call_id="c1"):
 
 
 def final(text="结束"):
-    """生成无证据场景下的合法简报消息。"""
+    """生成无证据场景下的合法回答消息。"""
     return AIMessage(content=json.dumps({
         "summary": text, "findings": [], "gaps": ["模拟资料不足"],
     }, ensure_ascii=False))
@@ -39,7 +39,7 @@ def setup_flow(monkeypatch, messages, failed=False):
     calls = []
     monkeypatch.setattr(agent, "create_chat_model", lambda: ToolModel(responses=messages))
 
-    def execute(store, plan, k):
+    def execute(store, plan, k, run_id=None):
         """返回模拟研究结果并记录实际调用。"""
         calls.append(plan)
         return {"tasks": [
@@ -61,6 +61,7 @@ def test_direct_finish(monkeypatch):
     assert result["report"]["summary"] == "研究回答"
     assert "研究回答" in result["answer"]
     assert result["tasks"][0]["id"] == "t1"
+    assert result["trace_id"].startswith("tr_")
 
 
 def test_followup(monkeypatch):
@@ -73,7 +74,7 @@ def test_followup(monkeypatch):
 
 
 def test_limit(monkeypatch):
-    """第三次调用不进入 DAG。"""
+    """第三次调用不进入执行器。"""
     calls = setup_flow(monkeypatch, [call([task()]), call([task("t2")], "c2"),
                                     call([task("t3")], "c3"), final()])
     result = agent.run_agent(object(), "研究问题")
@@ -121,7 +122,7 @@ def test_failed_tasks(monkeypatch):
 
 def test_evidence_filter(monkeypatch):
     """工具只向模型返回核验通过的事实，不暴露原始错误和未通过事实。"""
-    def execute(store, plan, k):
+    def execute(store, plan, k, run_id=None):
         """模拟混有通过和未通过事实的研究结果。"""
         return {"tasks": [{**task(), "status": "success", "verification": {"facts": [
             {"fact": "有效事实", "source": "demo.txt", "chunk_index": 0,
@@ -144,7 +145,7 @@ def test_evidence_filter(monkeypatch):
 def test_invalid_final(monkeypatch):
     """即使工具执行成功，也不能返回未通过校验的最终回答。"""
     setup_flow(monkeypatch, [call([task()]), AIMessage(content="未结构化的回答")])
-    with pytest.raises(ValueError, match="简报格式"):
+    with pytest.raises(ValueError, match="回答格式"):
         agent.run_agent(object(), "研究问题")
 
 
@@ -183,3 +184,14 @@ def test_invalid_input(question, k):
     """无效输入在调用模型前被拒绝。"""
     with pytest.raises(ValueError):
         agent.run_agent(object(), question, k)
+
+
+def test_degraded_gap(monkeypatch):
+    """分支失败时由程序补充缺口并标记降级，不依赖模型主动说明。"""
+    setup_flow(monkeypatch, [call([task()]), final("资料不足")], failed=True)
+
+    result = agent.run_agent(object(), "研究问题")
+
+    assert result["degraded"] is True
+    assert result["failed_tasks"] == 1
+    assert any("执行失败" in gap for gap in result["report"]["gaps"])

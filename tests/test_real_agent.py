@@ -10,7 +10,7 @@ from sa_agent.workflows.agent import run_agent
 
 @pytest.mark.integration
 def test_real_agent(tmp_path):
-    """验证真实模型组织任务，经 DAG 收集证据后回答，并保存结果供人工复核。"""
+    """验证真实模型组织任务，经执行器收集证据后回答，并保存结果供人工复核。"""
     store_dir = Path("data/chroma")
     if not store_dir.exists():
         pytest.skip("本地向量库不存在，请先导入示例文档")
@@ -46,7 +46,7 @@ def test_real_agent(tmp_path):
 
     passed = 0
     for task in tasks:
-        assert set(task["nodes"].values()) == {"success"}
+        assert set(task["stages"].values()) == {"success"}
         facts = task["verification"]["facts"]
         assert task["verification"]["passed_count"] == sum(f["status"] == "passed" for f in facts)
         assert task["verification"]["failed_count"] == sum(f["status"] == "failed" for f in facts)

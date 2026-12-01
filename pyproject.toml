@@ -1,7 +1,7 @@
 [project]
 name = "sa-agent"
 version = "0.1.0"
-description = "基于本地AI行业资料、工具调用与DAG编排的研究助手"
+description = "可核验（Source-Aware）的研究型 Agent 执行引擎：模型负责规划，程序负责执行、核验与观测"
 readme = "README.md"
 authors = [
     { name = "JL", email = "by335707@163.com" }
@@ -17,6 +17,7 @@ dependencies = [
     "pypdf>=6.21.2",
     "python-docx>=1.2.0",
     "python-multipart>=0.0.32",
+    "pyyaml>=6.0",
     "uvicorn[standard]>=0.54.0",
 ]
 

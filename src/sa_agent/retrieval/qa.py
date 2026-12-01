@@ -1,6 +1,8 @@
 
 from langchain_core.documents import Document
 
+from sa_agent.config import settings
+from sa_agent.core.retry import call_with_retry
 from sa_agent.llm import create_chat_model
 from sa_agent.retrieval.store import search_documents
 
@@ -34,7 +36,7 @@ def answer_question(
     )
 
     prompt = f"""
-你是一个严谨的AI行业研究助手，主要研究技术与产品、企业应用、产业信息和风险治理。
+你是一个严谨的资料问答助手，只依据提供的资料回答问题。
 请仅依据下面提供的资料回答用户问题。
 
 要求：
@@ -53,7 +55,7 @@ def answer_question(
 """
 
     model = create_chat_model()
-    response = model.invoke(prompt)
+    response = call_with_retry(lambda: model.invoke(prompt), attempts=settings.max_attempts)
 
     return {
         "answer": response.content,

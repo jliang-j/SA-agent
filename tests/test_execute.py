@@ -43,7 +43,7 @@ def test_task_outputs(monkeypatch):
         assert task["retrieval"]["question"] == f"查询{i}"
         assert task["extraction"]["question"] == f"目标{i}"
         assert task["verification"]["facts"] == [f"查询{i}"]
-        assert set(task["nodes"].values()) == {"success"}
+        assert set(task["stages"].values()) == {"success"}
 
 
 def test_parallel_tasks(monkeypatch):
@@ -87,7 +87,7 @@ def test_branch_failure(monkeypatch, stage):
     assert first["error"] == {"type": "RuntimeError", "message": "任务1失败"}
     stages = ["retrieve", "extract", "verify"]
     index = stages.index(stage)
-    assert list(first["nodes"].values()) == ["success"] * index + ["failed"] + ["skipped"] * (2 - index)
+    assert list(first["stages"].values()) == ["success"] * index + ["failed"] + ["skipped"] * (2 - index)
     assert second["status"] == "success"
     assert second["verification"]["facts"] == ["查询2"]
 

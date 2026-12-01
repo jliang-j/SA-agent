@@ -44,7 +44,7 @@ uv run uvicorn sa_agent.main:app --reload
 | `src/sa_agent/retrieval/loader.py` | TXT/MD解析、PDF逐页文字提取与切分 |
 | `src/sa_agent/retrieval/ingest.py` | 复用入库；先写新片段，再清理多余旧片段 |
 | `src/sa_agent/main.py` | 新文档接口，原TXT入口保留 |
-| `src/sa_agent/skills/retrieve.py`、`extract.py`、`report.py` | 页码从检索传到事实、证据和简报 |
+| `src/sa_agent/skills/retrieve.py`、`extract.py`、`report.py` | 页码从检索传到事实、证据和回答 |
 | `src/sa_agent/static/` | 文档库弹窗、上传/重试/列表、证据页码展示 |
 | `pyproject.toml`、`uv.lock` | `pypdf`负责PDF、`python-docx`负责DOCX、`python-multipart`负责上传 |
 

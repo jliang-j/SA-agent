@@ -12,7 +12,7 @@ def fact(text="事实"):
 
 
 def task(facts, status="success"):
-    """构造简报输入所需的任务结果。"""
+    """构造回答输入所需的任务结果。"""
     return {"status": status, "verification": {"facts": facts}}
 
 
@@ -45,7 +45,7 @@ def test_valid_report():
     {"summary": "概述", "findings": [], "gaps": ["资料不足"], "sources": ["虚构文件"]},
 ])
 def test_bad_report(content):
-    """拒绝不存在的引用、缺失引用及无效简报格式。"""
+    """拒绝不存在的引用、缺失引用及无效回答格式。"""
     with pytest.raises(ValueError):
         parse_report(json.dumps(content), [])
 

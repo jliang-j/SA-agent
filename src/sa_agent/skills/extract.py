@@ -1,6 +1,8 @@
 
 from pydantic import BaseModel, Field, ValidationError
 
+from sa_agent.config import settings
+from sa_agent.core.retry import call_with_retry
 from sa_agent.llm import create_chat_model
 
 
@@ -55,7 +57,7 @@ def run_extract(data: dict) -> dict:
     )
 
     prompt = f"""
-你是AI行业研究中的信息提取助手。
+你是资料信息提取助手。
 
 请根据用户问题，从提供的资料中提取有直接依据的事实。
 只输出合法 JSON，不要添加 Markdown 代码围栏或其他解释。
@@ -92,7 +94,8 @@ def run_extract(data: dict) -> dict:
 {question}
 """
 
-    reply = create_chat_model().invoke(prompt)
+    model = create_chat_model()
+    reply = call_with_retry(lambda: model.invoke(prompt), attempts=settings.max_attempts)
 
     try:
         output = ExtractOut.model_validate_json(reply.content)

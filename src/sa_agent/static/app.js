@@ -4,7 +4,7 @@ const form = document.querySelector("#research-form");
 const question = document.querySelector("#question");
 const submit = document.querySelector("#submit");
 const dialog = document.querySelector("#evidence-dialog");
-const statusLabels = {success: "成功", failed: "失败", skipped: "跳过", pending: "待执行", running: "执行中"};
+const statusLabels = {success: "成功", failed: "失败", skipped: "跳过", cached: "复用", pending: "待执行", running: "执行中"};
 const outcomeLabels = {no_documents: "未检索到片段", no_facts: "有片段，未提取出事实", no_verified_facts: "没有通过核验的事实", execution_failed: "执行失败", evidence_available: "证据可用"};
 let busy = false;
 let documentBusy = false;
@@ -26,18 +26,18 @@ function setStatus(text, state) {
   document.querySelector("#status-message").textContent = text;
 }
 
-/** 控制提交和输入状态，防止同一次研究被重复发起。 */
+/** 控制提交和输入状态，防止同一次查证被重复发起。 */
 function setBusy(value) {
   busy = value;
   updateControls();
-  document.querySelector("#submit-label").textContent = value ? "研究中，请稍候" : "开始研究";
+  document.querySelector("#submit-label").textContent = value ? "查证中，请稍候" : "开始查证";
   document.querySelector("#loading").hidden = !value;
   document.querySelector(".content").setAttribute("aria-busy", String(value));
 }
 
-/** 导入与研究不同时提交，避免同页操作期间知识库发生变化。 */
+/** 导入与查证不同时提交，避免同页操作期间知识库发生变化。 */
 function updateControls() {
-  for (const control of document.querySelectorAll("#research-form textarea, #research-form select, #research-form button, .example, #upload-form input, #upload-form button, .retry-document")) control.disabled = busy || documentBusy;
+  for (const control of document.querySelectorAll("#research-form textarea, #research-form select, #research-form button, .example, #upload-form input, #upload-form button, .retry-document, .delete-document")) control.disabled = busy || documentBusy;
 }
 
 /** 统一显示文件来源，PDF额外显示从1开始的页码。 */
@@ -46,7 +46,7 @@ function sourceLabel(item) {
   return `${item.source}${page} · 片段 ${item.chunk_index ?? "未标注"}`;
 }
 
-/** 校验渲染所需字段，避免将异常响应误展示为研究成功。 */
+/** 校验渲染所需字段，避免将异常响应误展示为查证成功。 */
 function validateResult(data) {
   const report = data?.report;
   if (typeof data?.question !== "string" || typeof report?.summary !== "string"
@@ -113,7 +113,7 @@ function renderReport(data) {
   if (!data.evidence.length) sources.append(element("p", "本次暂无可引用证据。", "muted"));
 }
 
-/** 展示研究调用、任务计划和实际节点结果，不模拟实时执行。 */
+/** 展示查证调用、任务计划和实际节点结果，不模拟实时执行。 */
 function renderTrace(data) {
   const container = document.querySelector("#trace");
   container.replaceChildren();
@@ -125,7 +125,7 @@ function renderTrace(data) {
     }
     const details = element("details", undefined, "trace-call");
     details.open = entry.call === 1;
-    const title = element("summary", `第 ${entry.call} 次研究 · ${entry.plan?.tasks?.length ?? 0} 个任务`);
+    const title = element("summary", `第 ${entry.call} 次查证 · ${entry.plan?.tasks?.length ?? 0} 个任务`);
     title.append(element("span", entry.status === "completed" ? "已完成" : entry.status === "rejected" ? "已拒绝" : "执行失败", "trace-status"));
     details.append(title);
     for (const planned of entry.plan?.tasks ?? []) {
@@ -134,17 +134,53 @@ function renderTrace(data) {
       const block = element("div", undefined, "task-detail");
       block.append(element("strong", `${planned.id} · ${planned.goal}`), element("p", `检索查询：${planned.query}`, "query"));
       if (info) block.append(element("p", `${outcomeLabels[info.outcome] ?? info.outcome ?? ""} · 检索 ${info.counts?.retrieved ?? "—"} 片段 · 提取 ${info.counts?.extracted ?? "—"} 条 · 核验通过 ${info.counts?.passed ?? "—"} 条`, "outcome"));
-      const nodes = element("div", undefined, "node-list");
+      if (task?.status === "needs_review") block.append(element("p", "部分事实未通过核验，结论只采用已核验部分。", "muted"));
+      const stageList = element("div", undefined, "node-list");
       for (const [name, label] of [["retrieve", "检索"], ["extract", "提取"], ["verify", "核验"]]) {
-        const state = task?.nodes?.[name];
+        const state = task?.stages?.[name];
         const node = element("span", `${label} · ${statusLabels[state] ?? "未执行"}`, "node");
         node.dataset.status = state ?? "skipped";
-        nodes.append(node);
+        stageList.append(node);
       }
-      block.append(nodes);
+      block.append(stageList);
       details.append(block);
     }
     container.append(details);
+  }
+}
+
+/** 拉取本次请求的 trace 并渲染阶段耗时；接口失败不影响回答展示。 */
+async function renderTimeline(traceId) {
+  const container = document.querySelector("#timeline");
+  container.replaceChildren();
+  if (!traceId) {
+    container.append(element("p", "本次未返回执行编号，无法读取时间线。", "muted"));
+    return;
+  }
+  try {
+    const response = await fetch(`/traces/${encodeURIComponent(traceId)}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json();
+    if (!Array.isArray(data.spans)) throw new Error("时间线格式异常");
+    const total = Number(data.duration_ms) || 1;
+    const depthOf = new Map();
+    for (const span of data.spans) {
+      const depth = span.parent_id ? (depthOf.get(span.parent_id) ?? 0) + 1 : 0;
+      depthOf.set(span.span_id, depth);
+      const ms = Number(span.duration_ms ?? 0);
+      const row = element("div", undefined, "timeline-row");
+      row.dataset.status = span.status ?? "success";
+      row.style.setProperty("--depth", String(depth));
+      const bar = element("span", undefined, "timeline-bar");
+      bar.style.width = `${Math.max(2, Math.min(100, (ms / total) * 100))}%`;
+      const suffix = span.attrs?.task_id ? ` · ${span.attrs.task_id}` : "";
+      row.append(element("span", `${span.name}${suffix}`, "timeline-name"), bar,
+                 element("span", `${ms.toFixed(0)} ms`, "timeline-ms"));
+      container.append(row);
+    }
+    container.append(element("p", `trace ${data.trace_id} · 共 ${data.spans.length} 个阶段 · 总耗时 ${total.toFixed(0)} ms`, "muted"));
+  } catch (failure) {
+    container.append(element("p", `时间线读取失败：${failure.message}`, "muted"));
   }
 }
 
@@ -154,18 +190,19 @@ function renderResult(data, seconds) {
   const metrics = document.querySelector("#metrics");
   const count = data.trace.filter(entry => entry.step === "research").length;
   metrics.replaceChildren();
-  for (const [value, label] of [[count, "次研究"], [data.tasks.length, "个任务"], [data.evidence.length, "条证据"], [seconds, "秒"]]) {
+  for (const [value, label] of [[count, "次查证"], [data.tasks.length, "个任务"], [data.evidence.length, "条证据"], [seconds, "秒"]]) {
     const metric = element("span");
     metric.append(element("strong", String(value)), document.createTextNode(label));
     metrics.append(metric);
   }
   renderReport(data);
   renderTrace(data);
+  renderTimeline(data.trace_id);
   document.querySelector("#results").hidden = false;
-  setStatus(data.report.findings.length ? "研究完成" : "资料不足", "done");
+  setStatus(data.report.findings.length ? "查证完成" : "资料不足", "done");
 }
 
-/** 提交真实研究请求，覆盖等待、HTTP 错误和网络失败状态。 */
+/** 提交真实查证请求，覆盖等待、HTTP 错误和网络失败状态。 */
 async function submitResearch(event) {
   event.preventDefault();
   if (busy || documentBusy) return;
@@ -173,7 +210,7 @@ async function submitResearch(event) {
   const error = document.querySelector("#error");
   error.hidden = true;
   if (!text) {
-    error.textContent = "请输入有效的研究问题，不能仅包含空格。";
+    error.textContent = "请输入有效的问题，不能仅包含空格。";
     error.hidden = false;
     question.focus();
     return;
@@ -183,7 +220,7 @@ async function submitResearch(event) {
   document.querySelector("#results").hidden = true;
   document.querySelector("#elapsed").textContent = "0";
   setBusy(true);
-  setStatus("研究中", "busy");
+  setStatus("查证中", "busy");
   const timer = setInterval(() => { document.querySelector("#elapsed").textContent = String(Math.floor((performance.now() - started) / 1000)); }, 1000);
   try {
     const response = await fetch("/agent/research", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: text, k: Number(document.querySelector("#k").value)})});
@@ -192,11 +229,11 @@ async function submitResearch(event) {
     if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : `请求失败（HTTP ${response.status}），请检查输入或服务日志。`);
     renderResult(data, Math.round((performance.now() - started) / 1000));
   } catch (failure) {
-    error.textContent = failure instanceof TypeError ? "无法连接研究服务，请确认服务仍在运行后重试。" : failure.message || "研究失败，请稍后重试。";
+    error.textContent = failure instanceof TypeError ? "无法连接查证服务，请确认服务仍在运行后重试。" : failure.message || "查证失败，请稍后重试。";
     error.hidden = false;
     document.querySelector("#results").hidden = true;
     document.querySelector("#empty").hidden = false;
-    setStatus("研究失败", "error");
+    setStatus("查证失败", "error");
   } finally {
     clearInterval(timer);
     setBusy(false);
@@ -232,9 +269,13 @@ async function loadDocuments() {
         retry.addEventListener("click", () => retryDocument(item.filename));
         row.append(retry);
       }
+      const remove = element("button", "删除", "text-button delete-document");
+      remove.type = "button";
+      remove.addEventListener("click", () => deleteDocument(item.filename));
+      row.append(remove);
       container.append(row);
     }
-    if (!data.documents.length) container.append(element("p", "暂无文档，请先上传研究资料。", "muted"));
+    if (!data.documents.length) container.append(element("p", "暂无文档，请先上传查证资料。", "muted"));
     updateControls();
   } catch (error) {
     container.replaceChildren(element("p", `列表读取失败：${error.message}`, "error"));
@@ -242,7 +283,7 @@ async function loadDocuments() {
 }
 
 /** 统一处理上传和重试的等待、错误与列表刷新。 */
-async function importAction(action) {
+async function importAction(action, describe) {
   if (busy || documentBusy) return;
   documentBusy = true;
   updateControls();
@@ -252,7 +293,9 @@ async function importAction(action) {
   message.textContent = "正在上传或导入，请稍候；关闭窗口不会取消处理。";
   try {
     const result = await action();
-    message.textContent = `${result.filename} 已导入，共 ${result.chunks_count} 个片段。可重新发起研究。`;
+    message.textContent = describe
+      ? describe(result)
+      : `${result.filename} 已导入，共 ${result.chunks_count} 个片段。可重新发起查证。`;
     document.querySelector("#document-file").value = "";
   } catch (failure) {
     message.textContent = "本次导入未完成。";
@@ -284,6 +327,20 @@ async function uploadDocument(event) {
 /** 对失败或尚未导入的已有文件重试，不重新上传文件。 */
 async function retryDocument(filename) {
   await importAction(() => documentRequest("/documents/retry", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({filename})}));
+}
+
+/** 删除资料及其全部片段；先确认再发送，避免误删。 */
+async function deleteDocument(filename) {
+  if (busy || documentBusy) return;
+  if (!window.confirm(`删除「${filename}」及其全部片段？此操作不可撤销。`)) return;
+  await importAction(
+    () => documentRequest("/documents/delete", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({filename}),
+    }),
+    result => `${result.filename} 已删除，清理 ${result.deleted_chunks} 个片段。`,
+  );
 }
 
 form.addEventListener("submit", submitResearch);

@@ -1,4 +1,6 @@
 
+from sa_agent.config import settings
+from sa_agent.core.retry import call_with_retry
 from sa_agent.retrieval.store import search_documents
 
 
@@ -10,10 +12,9 @@ def run_retrieval(vector_store, question: str, k: int = 3) -> dict:
     if not 1 <= k <= 10:
         raise ValueError("k 必须在 1 到 10 之间")
 
-    docs = search_documents(
-        vector_store=vector_store,
-        query=question,
-        k=k,
+    docs = call_with_retry(
+        lambda: search_documents(vector_store=vector_store, query=question, k=k),
+        attempts=settings.max_attempts,
     )
 
     results = [

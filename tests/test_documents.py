@@ -254,3 +254,38 @@ def test_failed_embedding_preserves_chunks(tmp_path):
         ingest_document_file(path, **kwargs, embeddings=BrokenEmbeddings())
     stored = create_persistent_vector_store(**kwargs, embeddings=LocalEmbeddings()).get()
     assert stored["documents"] == ["old content"]
+
+
+def test_delete_removes_chunks_and_file(client):
+    """删除资料时同时清理向量、文件和状态记录。"""
+    client.post("/documents/upload", files={
+        "file": ("demo.txt", "重复数据应按业务标识识别。".encode("utf-8"), "text/plain")})
+
+    response = client.post("/documents/delete", json={"filename": "demo.txt"})
+
+    assert response.status_code == 200
+    assert response.json()["deleted_chunks"] >= 1
+    assert not (main.DOCUMENTS_DIR / "demo.txt").exists()
+    assert client.get("/documents").json()["documents"] == []
+
+
+def test_delete_missing_document(client):
+    """从未导入的文件返回404。"""
+    assert client.post("/documents/delete", json={"filename": "missing.txt"}).status_code == 404
+
+
+def test_delete_orphan_chunks(client):
+    """文件已被手工删除时仍能清理残留向量。"""
+    client.post("/documents/upload", files={
+        "file": ("demo.txt", "重复数据应按业务标识识别。".encode("utf-8"), "text/plain")})
+    (main.DOCUMENTS_DIR / "demo.txt").unlink()
+
+    response = client.post("/documents/delete", json={"filename": "demo.txt"})
+
+    assert response.status_code == 200
+    assert response.json()["deleted_chunks"] >= 1
+
+
+def test_delete_rejects_path_traversal(client):
+    """文件名不能拼出目录穿越路径。"""
+    assert client.post("/documents/delete", json={"filename": "../demo.txt"}).status_code == 400
