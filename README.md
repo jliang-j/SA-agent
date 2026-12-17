@@ -87,11 +87,12 @@ MODEL_NAME=         # 支持工具调用的聊天模型
 EMBEDDING_MODEL=    # 向量模型
 ```
 
-向量模型可以和对话模型来自不同平台（例如对话用 DeepSeek、向量用其他服务）：
+向量模型可以和对话模型来自不同平台（例如对话用 DeepSeek、向量用其他服务）。
+与对话模型同平台时后两项可留空，留空会沿用上面的 `API_KEY` / `BASE_URL`：
 
 ```dotenv
-# EMBEDDING_BASE_URL=
-# EMBEDDING_API_KEY=
+EMBEDDING_BASE_URL=        # 同平台可留空
+EMBEDDING_API_KEY=         # 同平台可留空
 # EMBEDDING_BATCH_SIZE=10   # 部分平台单次上限 20，默认 10
 ```
 
@@ -166,3 +167,9 @@ data/documents/    # 本地资料（不纳入仓库）
 - 文档没有版本历史：更新内容需先删除再上传；改名会留下旧文件名下的孤儿向量。
 - 不联网、不做 OCR；加密 PDF、扫描件、复杂表格提取不完整。
 - 评测通过率是机械判定，语义正确性仍需人工复核。
+
+## 许可证
+
+[MIT](LICENSE)。代码可自由使用、修改和分发。
+
+`data/` 下的示例资料来自公开渠道，不随仓库分发，也不在许可证覆盖范围内；引用时请注明原始出处。
